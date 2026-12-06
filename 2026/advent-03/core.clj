@@ -8,6 +8,7 @@
 (require '[clojure.test :refer :all])
 
 (def small-input "small-input.txt")
+(def small-input-2 "small-input-2.txt")
 (def large-input "large-input.txt")
 (def test-input "test-input.txt")
 
@@ -81,4 +82,39 @@
 
 
 ;; Part 2
-;; 
+;; The squares may not be aligned to the grid.
+(defn find-squares-unaligned [forest]
+  (let [grid (:grid forest)]
+    (loop [grid grid
+           squares #{}]
+      (let [[ay ax :as a] (first grid)
+            new-squares (set/union squares
+                                   (for [[by bx :as b] (rest grid)
+                                         :let [[vy vx :as v] [(- by ay) (- bx ax)]
+                                               ;; _ (println "a" a "b" b "v" v "p1" [(- by vx) (- bx vy)] "p2" [(- ay vx) (- ax vy)])
+                                               ]
+                                         :when (and (some #{[(+ by vx) (- bx vy)]} grid)
+                                                    (some #{[(+ ay vx) (- ax vy)]} grid))]
+                                     #{[ay ax] [(+ by vx) (- bx vy)]}))]
+        (if (> (count grid) 4)
+          (recur (rest grid) new-squares)
+          new-squares)))))
+
+(defn count-squares-unaligned [input]
+  (let [parsed (parse-input input)]
+    (for [i (range (count parsed))]
+      {:forest i :squares (count (find-squares-unaligned (nth parsed i)))})))
+
+;; advent-03.core> (time (count-squares-unaligned small-input-2))
+;; "Elapsed time: 1.0082 msecs"
+;; ({:forest 0, :squares 1}
+;;  {:forest 1, :squares 1}
+;;  {:forest 2, :squares 1}
+;;  {:forest 3, :squares 1}
+;;  {:forest 4, :squares 6}
+;;  {:forest 5, :squares 6}
+;;  {:forest 6, :squares 5}
+;; {:forest 7, :squares 196})
+;; advent-03.core> (time (count-squares-unaligned large-input))
+;; "Elapsed time: 13.0688 msecs"
+;; ({:forest 0, :squares 1284})
