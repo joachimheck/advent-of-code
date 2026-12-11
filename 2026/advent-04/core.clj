@@ -33,10 +33,19 @@
 ;; What is the minimum number of instructions required to reprint
 ;; all the barcodes in the list?
 (defn execute-instructions [instructions max-chars]
-  (take max-chars (apply concat (repeat instructions))))
+  (if (empty? instructions)
+    []
+    (take max-chars (apply concat (repeat instructions)))))
 
 (defn barcode-matches? [barcode printed]
-  (every? true? (map (fn [[c1 c2]] (or (= \? c1) (= c1 c2))) (map list barcode printed))))
+  (println "printed" printed)
+  (and (= (count barcode) (count printed))
+       (every? true? (map (fn [[c1 c2]] (or (= \? c1) (= c1 c2))) (map list barcode printed)))))
+
+(defn barcode-valid? [barcode printed]
+  (if (empty? printed)
+    true
+    (every? false? (map (fn [[c1 c2]] (and (not= \? c1) (not= c1 c2))) (map list barcode printed)))))
 
 (defn reprint-barcode [barcode limit]
   (let [colors (distinct (remove #{\?} barcode))]
@@ -44,9 +53,17 @@
       (list [\r] (execute-instructions [\r] (count barcode)))
       (loop [n 0
              new-codes [[]]]
-        (let [printed-barcodes (map #(list % (execute-instructions % (count barcode)))
-                                    (remove #(empty? %) new-codes))
-              match (first (filter #(barcode-matches? barcode (second %)) printed-barcodes))]
+        (println (count new-codes) "(" (count (distinct new-codes)) ")" "new-codes" new-codes)
+        (let [valid-barcodes (reduce (fn [acc code] (let [printed (execute-instructions code (count barcode))]
+                                                      (if (barcode-valid? barcode printed)
+                                                        (assoc acc code printed)
+                                                        acc)))
+                                     {}
+                                     new-codes)
+              _ (println "valid barcodes" (count valid-barcodes) valid-barcodes)
+              match (first (filter #(barcode-matches? barcode (second %)) valid-barcodes))
+              _ (println "match" match)
+              _ (println "valid new-codes" (keys valid-barcodes))]
           (cond match
                 match
                 (= n limit)
@@ -57,7 +74,7 @@
                       ]
                   (recur (inc n)
                          (if (not= color \?)
-                           (map #(conj % color) new-codes)
+                           (map #(conj % color) (keys valid-barcodes))
                            (apply concat
                                   (map #(for [c colors]
                                           (conj % c))
@@ -78,3 +95,9 @@
 ;; advent-04.core> (time (total-required-instructions large-input))
 ;; "Elapsed time: 82.1494 msecs"
 ;; 7754
+
+
+;; Part 2
+;; Combine all the barcodes together.
+(def example-barcode [\r\r\o\?\?\?\g\?\g\?\?\?\?\?\r\?\?\?\?\?\?\?\g\?\?\?\y\y\?\v\?\o\?\?\?\v\b\?\g\?\?\?\y\?\?\v\?\o\r\?\?\?\?\r\?\o\?\?\?\?\?\?\?\?\r\?\?\v\?\r])
+
