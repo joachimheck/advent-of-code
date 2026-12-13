@@ -38,56 +38,60 @@
     (take max-chars (apply concat (repeat instructions)))))
 
 (defn barcode-matches? [barcode printed]
-  (println "printed" printed)
+  ;; (println "printed" printed)
   (and (= (count barcode) (count printed))
        (every? true? (map (fn [[c1 c2]] (or (= \? c1) (= c1 c2))) (map list barcode printed)))))
 
 (defn barcode-valid? [barcode printed]
   (if (empty? printed)
     true
-    (every? false? (map (fn [[c1 c2]] (and (not= \? c1) (not= c1 c2))) (map list barcode printed)))))
+    (every? true? (map (fn [[c1 c2]] (or (= c1 c2) (= c1 \?) (= c2 \?))) (map list barcode printed)))))
 
-(defn reprint-barcode [barcode limit]
-  (let [colors (distinct (remove #{\?} barcode))]
+(defn reprint-barcode [barcode limit codes-limit]
+  (let [colors (distinct (remove #{\?} barcode))
+        _ (println "colors" (count colors))]
     (if (empty? colors)
-      (list [\r] (execute-instructions [\r] (count barcode)))
+      [\r]
       (loop [n 0
-             new-codes [[]]]
-        (println (count new-codes) "(" (count (distinct new-codes)) ")" "new-codes" new-codes)
-        (let [valid-barcodes (reduce (fn [acc code] (let [printed (execute-instructions code (count barcode))]
-                                                      (if (barcode-valid? barcode printed)
-                                                        (assoc acc code printed)
+             new-codes #{[]}]
+        (println "n" n "new-codes" (count new-codes))
+        (let [valid-barcodes (reduce (fn [acc code] (let [validation (execute-instructions code (count code))]
+                                                      (if (barcode-valid? barcode validation)
+                                                        (conj acc code)
                                                         acc)))
-                                     {}
+                                     #{}
                                      new-codes)
-              _ (println "valid barcodes" (count valid-barcodes) valid-barcodes)
-              match (first (filter #(barcode-matches? barcode (second %)) valid-barcodes))
-              _ (println "match" match)
-              _ (println "valid new-codes" (keys valid-barcodes))]
+              _ (println "valid-barcodes" (count valid-barcodes))
+              match (first (filter #(barcode-matches? barcode (execute-instructions % (count barcode))) valid-barcodes))
+              ;; _ (println "match" match)
+              ;; _ (println "valid new-codes" valid-barcodes)
+              ]
           (cond match
                 match
                 (= n limit)
-                :limit-reached
+                [:iteration-limit-reached (count n)]
+                (>= (count new-codes) codes-limit)
+                [:codes-limit-reached (count new-codes)]
                 :else
                 (let [color (nth barcode n)
                       ;; _ (println "color" color)
                       ]
                   (recur (inc n)
                          (if (not= color \?)
-                           (map #(conj % color) (keys valid-barcodes))
+                           (set (map #(conj % color) valid-barcodes))
                            (apply concat
                                   (map #(for [c colors]
                                           (conj % c))
-                                       new-codes)))))))))))
+                                       valid-barcodes)))))))))))
 
 (defn total-required-instructions [input]
   (let [damaged-codes (parse-input input)
         max-length (apply max (map count damaged-codes))]
     (->> damaged-codes
          (map #(reprint-barcode % max-length))
-         (map first)
          (map count)
-         (apply +))))
+         (apply +)
+         )))
 
 ;; advent-04.core> (time (total-required-instructions small-input))
 ;; "Elapsed time: 1.2069 msecs"
@@ -101,3 +105,22 @@
 ;; Combine all the barcodes together.
 (def example-barcode [\r\r\o\?\?\?\g\?\g\?\?\?\?\?\r\?\?\?\?\?\?\?\g\?\?\?\y\y\?\v\?\o\?\?\?\v\b\?\g\?\?\?\y\?\?\v\?\o\r\?\?\?\?\r\?\o\?\?\?\?\?\?\?\?\r\?\?\v\?\r])
 
+
+(defn compute-long-barcode [barcode]
+  (let [colors (distinct (remove #{\?} barcode))
+        partitioned (partition-by #(= \? %) barcode)
+        color-group (first partitioned)
+        first-results (filter #(barcode-valid? barcode (:printed %))
+                              (for [i (range (- (count barcode) (count color-group)))]
+                                (let [code (concat color-group (repeat i \?))]
+                                  {:length i :code code :printed (execute-instructions code (count barcode))})))
+        second-results (filter #(barcode-valid? barcode (:printed %))
+                               (for [c colors
+                                     result first-results]
+                                 (let [new-length (dec (:length result))
+                                       new-code (concat (take-while #(not= \? %) (:code result)) [c] (repeat (dec (:length result)) \?))
+                                       new-printed (execute-instructions new-code (count barcode))
+                                       new-result {:length new-length :code new-code :printed new-printed}]
+                                   new-result)))
+        formatted (map #(list (:length %) (str/join (:code %)) (str/join (:printed %))) second-results)]
+    [(count first-results) (count formatted)]))
