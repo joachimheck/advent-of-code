@@ -106,21 +106,58 @@
 (def example-barcode [\r\r\o\?\?\?\g\?\g\?\?\?\?\?\r\?\?\?\?\?\?\?\g\?\?\?\y\y\?\v\?\o\?\?\?\v\b\?\g\?\?\?\y\?\?\v\?\o\r\?\?\?\?\r\?\o\?\?\?\?\?\?\?\?\r\?\?\v\?\r])
 
 
-(defn compute-long-barcode [barcode]
-  (let [colors (distinct (remove #{\?} barcode))
-        partitioned (partition-by #(= \? %) barcode)
-        color-group (first partitioned)
-        first-results (filter #(barcode-valid? barcode (:printed %))
-                              (for [i (range (- (count barcode) (count color-group)))]
-                                (let [code (concat color-group (repeat i \?))]
-                                  {:length i :code code :printed (execute-instructions code (count barcode))})))
-        second-results (filter #(barcode-valid? barcode (:printed %))
-                               (for [c colors
-                                     result first-results]
-                                 (let [new-length (dec (:length result))
-                                       new-code (concat (take-while #(not= \? %) (:code result)) [c] (repeat (dec (:length result)) \?))
-                                       new-printed (execute-instructions new-code (count barcode))
-                                       new-result {:length new-length :code new-code :printed new-printed}]
-                                   new-result)))
-        formatted (map #(list (:length %) (str/join (:code %)) (str/join (:printed %))) second-results)]
-    [(count first-results) (count formatted)]))
+(defn compute-long-barcode [barcode limit]
+  (let [colors (distinct (remove #{\?} barcode))]
+    (loop [remaining-barcode barcode
+           possible-barcodes [{:code [] :blanks (count barcode)}]
+           n 0]
+      (println "loop" n "possible-barcodes" (count possible-barcodes))
+      (if (or (= n limit) (empty? remaining-barcode))
+        [:iteration-limit-reached (count possible-barcodes)]
+        (let [color (first remaining-barcode)
+              ;; _ (println "possible-barcodes" possible-barcodes)
+              extended-codes (distinct (let [expand-colors (if (= color \?) colors [color])]
+                                         (for [c expand-colors
+                                               {code :code blanks :blanks :as possible} possible-barcodes
+                                               new-blanks (range (dec blanks) -1 -1)]
+                                           {:code (conj code c) :blanks new-blanks})))
+              ;; _ (println "extended-codes" extended-codes)
+              valid-barcodes (filter (fn [{code :code blanks :blanks}]
+                                       (barcode-valid? barcode (execute-instructions
+                                                                (concat code (repeat blanks \?))
+                                                                (count barcode))))
+                                     extended-codes)
+              ;; _ (println "valid-barcodes" valid-barcodes)
+              match (first (sort-by #(+ (count (:code %)) (:blanks %))
+                                    (filter #(barcode-matches? barcode (execute-instructions (:code %) (count barcode))) valid-barcodes)))
+              ]
+          (if match
+            match
+            (recur (rest remaining-barcode)
+                   valid-barcodes
+                   (inc n))))))))
+
+
+
+
+
+    ;;     (for [p-code possible-barcodes]
+    ;;       (filter #(barcode-valid? barcode (:printed %))
+    ;;               (for [i (range (dec (count remaining-barcode)))]
+    ;;               (let [code (concat color-group (repeat i \?))]
+    ;;                 {:length i :code code :printed (execute-instructions code (count barcode))})))
+        
+    ;;     first-results (filter #(barcode-valid? barcode (:printed %))
+    ;;                           (for [i (range (- (count barcode) (count color-group)))]
+    ;;                             (let [code (concat color-group (repeat i \?))]
+    ;;                               {:length i :code code :printed (execute-instructions code (count barcode))})))
+    ;;     second-results (filter #(barcode-valid? barcode (:printed %))
+    ;;                            (for [c colors
+    ;;                                  result first-results]
+    ;;                              (let [new-length (dec (:length result))
+    ;;                                    new-code (concat (take-while #(not= \? %) (:code result)) [c] (repeat (dec (:length result)) \?))
+    ;;                                    new-printed (execute-instructions new-code (count barcode))
+    ;;                                    new-result {:length new-length :code new-code :printed new-printed}]
+    ;;                                new-result)))
+    ;;     formatted (map #(list (:length %) (str/join (:code %)) (str/join (:printed %))) second-results)]
+    ;; [(count first-results) (count formatted)]))
