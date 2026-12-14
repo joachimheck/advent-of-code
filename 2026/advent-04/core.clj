@@ -137,27 +137,28 @@
                    valid-barcodes
                    (inc n))))))))
 
+;; rrrovbrgogryybvro
 
+(defn find-barcode [barcode]
+  (let [colors (distinct (remove #{\?} barcode))
+        positions (into {} (remove #(= \? (second %)) (map vector (iterate inc 0) barcode)))
+        partial-solution (first (filter some?
+                                        (for [m (range (count colors) 17)]
+                                          (reduce (fn [acc [p c]]
+                                                    (let [mod-p (mod p m)
+                                                          color (get acc mod-p)]
+                                                      (if (and color (not= color c))
+                                                        (reduced nil)
+                                                        (assoc acc mod-p c))))
+                                                  {}
+                                                  (sort-by #(first %) positions)))))
+        solution-size (inc (apply max (keys partial-solution)))
+        missing-keys (for [i (range solution-size)
+                           :when (nil? (get partial-solution i))]
+                       i)
+        multiples (inc (quot (count barcode) solution-size))]
+    (for [k missing-keys
+          :let [missing-idxs (map #(apply * %) (take multiples (map list (iterate inc 1) (repeat k))))]]
+      [k (map #(nth barcode %) missing-idxs)])))
 
-
-
-    ;;     (for [p-code possible-barcodes]
-    ;;       (filter #(barcode-valid? barcode (:printed %))
-    ;;               (for [i (range (dec (count remaining-barcode)))]
-    ;;               (let [code (concat color-group (repeat i \?))]
-    ;;                 {:length i :code code :printed (execute-instructions code (count barcode))})))
-        
-    ;;     first-results (filter #(barcode-valid? barcode (:printed %))
-    ;;                           (for [i (range (- (count barcode) (count color-group)))]
-    ;;                             (let [code (concat color-group (repeat i \?))]
-    ;;                               {:length i :code code :printed (execute-instructions code (count barcode))})))
-    ;;     second-results (filter #(barcode-valid? barcode (:printed %))
-    ;;                            (for [c colors
-    ;;                                  result first-results]
-    ;;                              (let [new-length (dec (:length result))
-    ;;                                    new-code (concat (take-while #(not= \? %) (:code result)) [c] (repeat (dec (:length result)) \?))
-    ;;                                    new-printed (execute-instructions new-code (count barcode))
-    ;;                                    new-result {:length new-length :code new-code :printed new-printed}]
-    ;;                                new-result)))
-    ;;     formatted (map #(list (:length %) (str/join (:code %)) (str/join (:printed %))) second-results)]
-    ;; [(count first-results) (count formatted)]))
+;; Need to keep looping through possible solutions until we find one that can fill in the missing keys.
