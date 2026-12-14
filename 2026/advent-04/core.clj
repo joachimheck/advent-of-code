@@ -104,7 +104,7 @@
 ;; Part 2
 ;; Combine all the barcodes together.
 (def example-barcode [\r\r\o\?\?\?\g\?\g\?\?\?\?\?\r\?\?\?\?\?\?\?\g\?\?\?\y\y\?\v\?\o\?\?\?\v\b\?\g\?\?\?\y\?\?\v\?\o\r\?\?\?\?\r\?\o\?\?\?\?\?\?\?\?\r\?\?\v\?\r])
-
+;; rrovbrgogryybvro
 
 (defn compute-long-barcode [barcode limit]
   (let [colors (distinct (remove #{\?} barcode))]
@@ -137,28 +137,46 @@
                    valid-barcodes
                    (inc n))))))))
 
-;; rrrovbrgogryybvro
-
-(defn find-barcode [barcode]
+(defn compute-partial-solutions [barcode limit]
   (let [colors (distinct (remove #{\?} barcode))
-        positions (into {} (remove #(= \? (second %)) (map vector (iterate inc 0) barcode)))
-        partial-solution (first (filter some?
-                                        (for [m (range (count colors) 17)]
-                                          (reduce (fn [acc [p c]]
-                                                    (let [mod-p (mod p m)
-                                                          color (get acc mod-p)]
-                                                      (if (and color (not= color c))
-                                                        (reduced nil)
-                                                        (assoc acc mod-p c))))
-                                                  {}
-                                                  (sort-by #(first %) positions)))))
-        solution-size (inc (apply max (keys partial-solution)))
-        missing-keys (for [i (range solution-size)
-                           :when (nil? (get partial-solution i))]
-                       i)
-        multiples (inc (quot (count barcode) solution-size))]
-    (for [k missing-keys
-          :let [missing-idxs (map #(apply * %) (take multiples (map list (iterate inc 1) (repeat k))))]]
-      [k (map #(nth barcode %) missing-idxs)])))
+        positions (into {} (remove #(= \? (second %)) (map vector (iterate inc 0) barcode)))]
+    (filter some?
+            (for [m (range (count colors) limit)]
+              (reduce (fn [acc [p c]]
+                        (let [mod-p (mod p m)
+                              color (get acc mod-p)]
+                          (if (and color (not= color c))
+                            (reduced nil)
+                            (assoc acc mod-p c))))
+                      {}
+                      (sort-by #(first %) positions))))))
 
-;; Need to keep looping through possible solutions until we find one that can fill in the missing keys.
+(defn find-barcode [barcode limit]
+  (let [colors (distinct (remove #{\?} barcode))
+        ;; positions (into {} (remove #(= \? (second %)) (map vector (iterate inc 0) barcode)))
+        partial-solutions (compute-partial-solutions barcode limit)]
+    (for [p-sol partial-solutions
+          :let [solution-size (inc (apply max (keys p-sol)))
+                missing-keys (for [i (range solution-size)
+                                   :when (nil? (get p-sol i))]
+                       i)
+                multiples (inc (quot (count barcode) solution-size))]]
+      (every? true?
+              (for [k missing-keys
+                    :let [missing-idxs (map #(apply * %) (take multiples (map list (iterate inc 1) (repeat k))))]]
+                (if (= 1 (remove nil? (distinct (map #(nth barcode %) missing-idxs))))
+                  true
+                  false))))))
+
+(defn minimum-barcode-size [barcode limit]
+  (let [barcode-keys (keys (first (compute-partial-solutions barcode limit)))]
+    (if barcode-keys
+      (inc (apply max barcode-keys))
+      :no-keys)))
+
+;; advent-04.core> (time (minimum-barcode-size example-barcode 2000))
+;; "Elapsed time: 0.4287 msecs"
+;; 16
+;; advent-04.core> advent-04.core> (time (minimum-barcode-size (apply concat (parse-input large-input)) 2000))
+;; "Elapsed time: 6640.1098 msecs"
+;; 1526
