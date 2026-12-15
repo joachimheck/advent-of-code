@@ -107,3 +107,33 @@
 ;; (0 9 3 4 99 93 54 81 11 39 33 1 18 27 49 43 24 36 999 993 594 891 143 939 933 31 558 837 135 549 543 324 5 486 66 819 813 8 729 121 89 119 113 13 399 393 234 351 47 339 333 198 297 41 19 6 189 183 108 162 22 98 279 273 2 243 499 493 16 294 441 61 439 433 14 258 387 53 249 144 216 30 369 363 12 44)
 ;; "Elapsed time: 3.7563 msecs"
 ;; 21505
+
+
+;; Part 2
+;; With a display limited to 4 digits, what's the sum of every number reachable with any number of button presses?
+(defn generate-more-numbers [input limit]
+  (let [buttons (parse-input input)
+        f-map (into {} (map generate-function buttons))]
+    (loop [answers #{}
+           latest-numbers #{0}
+           iteration 0]
+      (cond (= iteration limit)
+            [:iteration-limit (count answers) (apply + answers)]
+            (empty? latest-numbers)
+            (str "Result: " (apply + answers) " (" (count answers) ") values")
+            :else
+            (let [press-results (for [n latest-numbers
+                                      f (vals f-map)]
+                                  (apply f [n]))
+                  reduced-results (set (distinct (remove #(>= % 10000) press-results)))
+                  unique-results (set/difference reduced-results answers)]
+              (recur (set/union answers unique-results)
+                     unique-results
+                     (inc iteration)))))))
+
+;; advent-05.core> (time (generate-more-numbers small-input 100))
+;; "Elapsed time: 57.097 msecs"
+;; "Result: 35332647 (8040) values"
+;; advent-05.core> (time (generate-more-numbers large-input 100))
+;; "Elapsed time: 55.6347 msecs"
+;; "Result: 39105514 (8467) values"
