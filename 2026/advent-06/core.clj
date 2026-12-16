@@ -39,22 +39,57 @@
 
 ;; Part 1
 ;; Find the center node of the graph.
-(defn find-center [input]
-  (let [{ids :ids connections :connections} (parse-input input)]
-    (loop [open-id-set [(first ids)]
-           position-map {(first ids) [0 0]}
-           found-ids #{}]
-      ;; (println "loop open-id-set" open-id-set "found-ids" found-ids)
-      (if (empty? open-id-set)
-        found-ids
-        (let [id (first open-id-set)
-              nearbys (mapcat #(remove #{id} %) (filter #(some #{id} %) connections))
-              ;;_ (println "id" id "nearbys" nearbys)
-              ]
-          (recur (remove found-ids (concat (rest open-id-set) nearbys))
-                 position-map
-                 (conj found-ids id)
-                 ))))))
+(defn find-ids-with-n-connections [ids connections n]
+  (map first
+       (filter #(= (count (second %)) n)
+               (for [id ids]
+                 (list id (filter #(some #{id} %) connections))))))
 
-;; TODO: obviously find the relationships between the points
-;; TODO: write a printer function?
+(defn find-corners [ids connections]
+  (find-ids-with-n-connections ids connections 2))
+
+(defn find-sides [ids connections]
+  (find-ids-with-n-connections ids connections 3))
+
+(defn get-connecteds [id connections]
+  (set (remove #{id} (apply concat (filter #(some #{id} %) connections)))))
+
+(defn find-outside-edge [ids connections]
+  (let [corners (find-corners ids connections)
+        sides (find-sides ids connections)
+        outsides (concat corners sides)]
+    (loop [current-id (first corners)
+           open-ids (remove #{current-id} outsides)
+           outside-edge []
+           n 0]
+      (cond (>= n (* 4 41))
+            [ :limit-exceeded n outside-edge]
+            (empty? open-ids)
+            (conj outside-edge current-id)
+            :else
+            (let [connecteds (filter (set open-ids) (get-connecteds current-id connections))
+                  next (first connecteds)]
+              (if (nil? next)
+                [current-id connecteds next]
+                (recur next
+                       (remove #{next} open-ids)
+                       (conj outside-edge current-id)
+                       (inc n))))))))
+
+(defn find-center [input]
+  (let [{:keys [ids connections]} (parse-input input)]
+    (loop [ids ids
+           connections connections]
+      (if (= 1 (count ids))
+        ids
+        (let [outside-edge (set (find-outside-edge ids connections))
+              new-ids (remove outside-edge ids)
+              new-connections (remove #(some outside-edge %) connections)]
+          (recur new-ids new-connections))))))
+
+;; advent-06.core> (time (find-center small-input))
+;; "Elapsed time: 2.2972 msecs"
+;; (6)
+;; advent-06.core> (time (find-center large-input))
+;; "Elapsed time: 15946.5217 msecs"
+;; (1657)
