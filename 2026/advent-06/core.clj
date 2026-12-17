@@ -29,13 +29,16 @@
         others (map parse-long (map second (re-seq #"(\d+)" others-str)))]
     (map #(set [id %]) others)))
 
-(defn parse-input [input]
-  (let [connections (->> input
-                         (read-lines)
+(defn parse-lines [lines]
+  (let [connections (->> lines
                          (map parse-line)
                          (apply concat))]
     {:ids (set (sort (distinct (apply concat connections))))
      :connections connections}))
+
+(defn parse-input [input]
+  (parse-lines (read-lines input)))
+  
 
 ;; Part 1
 ;; Find the center node of the graph.
@@ -76,16 +79,24 @@
                        (conj outside-edge current-id)
                        (inc n))))))))
 
+(defn find-rings [ids connections]
+  (loop [ids ids
+         connections connections
+         rings []
+         n 0]
+    (if (>= n 6)
+      [:iteration-limit rings]
+      (if (= 1 (count ids))
+        {:center (first ids) :rings rings}
+        (let [outside-edge (find-outside-edge ids connections)
+              outside-edge-set (set outside-edge)
+              new-ids (remove outside-edge-set ids)
+              new-connections (remove #(some outside-edge-set %) connections)]
+          (recur new-ids new-connections (conj rings outside-edge) (inc n)))))))
+
 (defn find-center [input]
   (let [{:keys [ids connections]} (parse-input input)]
-    (loop [ids ids
-           connections connections]
-      (if (= 1 (count ids))
-        ids
-        (let [outside-edge (set (find-outside-edge ids connections))
-              new-ids (remove outside-edge ids)
-              new-connections (remove #(some outside-edge %) connections)]
-          (recur new-ids new-connections))))))
+    (:center (find-rings ids connections))))
 
 ;; advent-06.core> (time (find-center small-input))
 ;; "Elapsed time: 2.2972 msecs"
@@ -93,3 +104,80 @@
 ;; advent-06.core> (time (find-center large-input))
 ;; "Elapsed time: 15946.5217 msecs"
 ;; (1657)
+
+
+;; Part 2
+;; With the square oriented correctly, what are the coordinates of node 2026?
+
+;; 0102030405
+;; 0607080910
+;; 1112131415
+;; 1617181920
+;; 2122232425
+(def test-input [
+                 "1-2,6"
+                 "2-3,7"
+                 "3-4,8"
+                 "4-5,9"
+                 "5-10"
+                 "6-7,11"
+                 "7-8,12"
+                 "8-9,13"
+                 "9-10,14"
+                 "10-15"
+                 "11-12,16"
+                 "12-13,17"
+                 "13-14,18"
+                 "14-15,19"
+                 "15-20"
+                 "16-17,21"
+                 "17-18,22"
+                 "18-19,23"
+                 "19-20,24"
+                 "20-25"
+                 "21-22"
+                 "22-23"
+                 "23-24"
+                 "24-25"])
+
+(defn print-grid [grid]
+  (let [points (keys grid)
+        maxx (apply max (map first points))
+        maxy (apply max (map second points))
+        ids (vals grid)
+        maxid (apply max ids)
+        digits (count (format "%d" maxid))]
+    (for [j (range (inc maxy))]
+      (println (str/join
+                (for [i (range (inc maxx))]
+                  (format (str "%" digits "d ") (get grid [i j]))))))))
+
+(defn place-ring [grid center ring]
+  (println "place-ring" ring)
+  (let [ring-size (/ (count ring) 4)
+        directions (concat (repeat ring-size [1 0]) (repeat ring-size [0 1]) (repeat ring-size [-1 0]) (repeat ring-size [0 -1]))
+        [cx cy] (first (first (filter #(= center (second %)) grid)))
+        _ (println "[cx cy]" [cx cy])]
+    (loop [p [(- cx (/ ring-size 2)) (- cy (/ ring-size 2))]
+           directions directions
+           ring ring
+           grid grid
+           n 0]
+      (if (>= n 100)
+        [:iteration-limit ring]
+        (if (empty? ring)
+          grid
+          (recur [(+ (first p) (first (first directions))) (+ (second p) (second (first directions)))]
+                 (rest directions)
+                 (rest ring)
+                 (assoc grid p (first ring))
+                 (inc n)))))))
+
+(defn place-rings [center rings [cx cy :as center-pos]]
+  (reduce (fn [grid ring]
+            (place-ring grid center ring))
+          {center-pos center}
+          (sort-by count rings)))
+  
+
+                  
