@@ -84,15 +84,13 @@
          connections connections
          rings []
          n 0]
-    (if (>= n 6)
-      [:iteration-limit rings]
-      (if (= 1 (count ids))
-        {:center (first ids) :rings rings}
-        (let [outside-edge (find-outside-edge ids connections)
-              outside-edge-set (set outside-edge)
-              new-ids (remove outside-edge-set ids)
-              new-connections (remove #(some outside-edge-set %) connections)]
-          (recur new-ids new-connections (conj rings outside-edge) (inc n)))))))
+    (if (= 1 (count ids))
+      {:center (first ids) :rings rings}
+      (let [outside-edge (find-outside-edge ids connections)
+            outside-edge-set (set outside-edge)
+            new-ids (remove outside-edge-set ids)
+            new-connections (remove #(some outside-edge-set %) connections)]
+        (recur new-ids new-connections (conj rings outside-edge) (inc n))))))
 
 (defn find-center [input]
   (let [{:keys [ids connections]} (parse-input input)]
@@ -109,36 +107,17 @@
 ;; Part 2
 ;; With the square oriented correctly, what are the coordinates of node 2026?
 
-;; 0102030405
-;; 0607080910
-;; 1112131415
-;; 1617181920
-;; 2122232425
-(def test-input [
-                 "1-2,6"
-                 "2-3,7"
-                 "3-4,8"
-                 "4-5,9"
-                 "5-10"
-                 "6-7,11"
-                 "7-8,12"
-                 "8-9,13"
-                 "9-10,14"
-                 "10-15"
-                 "11-12,16"
-                 "12-13,17"
-                 "13-14,18"
-                 "14-15,19"
-                 "15-20"
-                 "16-17,21"
-                 "17-18,22"
-                 "18-19,23"
-                 "19-20,24"
-                 "20-25"
-                 "21-22"
-                 "22-23"
-                 "23-24"
-                 "24-25"])
+;; 01 02 03 04 05
+;; 06 07 08 09 10
+;; 11 12 13 14 15
+;; 16 17 18 19 20
+;; 21 22 23 24 25
+(def test-input ["1-2,6" "2-3,7" "3-4,8" "4-5,9" "5-10" "6-7,11" "7-8,12" "8-9,13" "9-10,14" "10-15"
+                 "11-12,16" "12-13,17" "13-14,18" "14-15,19" "15-20" "16-17,21" "17-18,22"
+                 "18-19,23" "19-20,24" "20-25" "21-22" "22-23" "23-24" "24-25"])
+
+(defn position-of [grid id]
+  (first (first (filter #(= id (second %)) grid))))
 
 (defn print-grid [grid]
   (let [points (keys grid)
@@ -152,32 +131,95 @@
                 (for [i (range (inc maxx))]
                   (format (str "%" digits "d ") (get grid [i j]))))))))
 
-(defn place-ring [grid center ring]
-  (println "place-ring" ring)
+(defn place-ring [grid center connections ring]
+  ;; (println "place-ring" ring)
   (let [ring-size (/ (count ring) 4)
-        directions (concat (repeat ring-size [1 0]) (repeat ring-size [0 1]) (repeat ring-size [-1 0]) (repeat ring-size [0 -1]))
-        [cx cy] (first (first (filter #(= center (second %)) grid)))
-        _ (println "[cx cy]" [cx cy])]
-    (loop [p [(- cx (/ ring-size 2)) (- cy (/ ring-size 2))]
-           directions directions
-           ring ring
-           grid grid
-           n 0]
-      (if (>= n 100)
-        [:iteration-limit ring]
-        (if (empty? ring)
-          grid
-          (recur [(+ (first p) (first (first directions))) (+ (second p) (second (first directions)))]
-                 (rest directions)
-                 (rest ring)
-                 (assoc grid p (first ring))
-                 (inc n)))))))
+        base-directions (apply concat (map #(repeat ring-size %) [[1 0] [0 1] [-1 0] [0 -1]]))
+        directions (concat (rest base-directions) (list (first base-directions)))
+        ;; _ (println "looking for position of" center grid)
+        [cx cy] (position-of grid center)
+        start-p [(inc (- cx (/ ring-size 2))) (- cy (/ ring-size 2))]
+        next-p [(inc (first start-p)) (second start-p)]
+        match-p1 [(first start-p) (inc (second start-p))]
+        match-p2 [(first next-p) (inc (second next-p))]
+        ring (concat (rest ring) (list (first ring)))
+        ;; _ (println "ring" ring
+        ;;            "connecteds 1" (get-connecteds (get grid match-p1) connections)
+        ;;            "connecteds 2" (get-connecteds (get grid match-p2) connections))
+        ]
+    (if (and (not= (count ring) 8)
+             (not (and (some #{(first ring)} (get-connecteds (get grid match-p1) connections))
+                       (some #{(second ring)} (get-connecteds (get grid match-p2) connections)))))
+      (do
+        (println "mismatched rings ring" ring
+                 "connecteds 1" (get-connecteds (get grid match-p1) connections)
+                 "connecteds 2" (get-connecteds (get grid match-p2) connections))
+        :error-mismatched-rings)
+      (loop [p start-p
+             directions directions
+             ring ring
+             grid grid
+             n 0]
+        (if (>= n 200)
+          [:iteration-limit ring]
+          (if (empty? ring)
+            grid
+            (recur [(+ (first p) (first (first directions))) (+ (second p) (second (first directions)))]
+                   (rest directions)
+                   (rest ring)
+                   (assoc grid p (first ring))
+                   (inc n))))))))
 
-(defn place-rings [center rings [cx cy :as center-pos]]
-  (reduce (fn [grid ring]
-            (place-ring grid center ring))
-          {center-pos center}
-          (sort-by count rings)))
-  
+(defn place-rings [center rings connections [cx cy :as center-pos]]
+  ;; [p1x p1y] [p2x p2y] [p3x p3y]]
+  ;; (let [v12x (- p2x p1x) v12y (- p2y p1y)
+  ;;       v23x (- p3x p2x) v23y (- p3y p2y)]
+    (reduce (fn [grid ring]
+              (let [new-grid (place-ring grid center connections ring)]
+                (if (= new-grid :error-mismatched-rings)
+                  (reduced :error-mismatched-rings)
+                  new-grid)))
+            {center-pos center}
+            (sort-by count rings)))
+;; )
 
-                  
+(defn flip-horizontal [grid]
+  (let [maxx (apply max (map first (keys grid)))]
+    (reduce (fn [new-grid [[x y] id]]
+              (assoc new-grid [(- maxx x) y] id))
+              {}
+              grid)))
+
+(defn flip-vertical [grid]
+  (let [maxy (apply max (map second (keys grid)))]
+    (reduce (fn [new-grid [[x y] id]]
+              (assoc new-grid [x (- maxy y)] id))
+              {}
+              grid)))
+
+(defn flip-diagonal [grid]
+  (reduce (fn [new-grid [[x y] id]]
+              (assoc new-grid [y x] id))
+              {}
+              grid))
+
+(defn translate [grid i j]
+  (reduce (fn [new-grid [[x y] id]]
+              (assoc new-grid [(+ x i) (+ y j)] id))
+              {}
+              grid))
+
+(defn vectors [grid]
+  (let [[p1x p1y] (first (first (filter #(= 1 (second %)) grid)))
+        [p2x p2y] (first (first (filter #(= 2 (second %)) grid)))
+        [p3x p3y] (first (first (filter #(= 3 (second %)) grid)))]
+    {:p1-to-p2 [(- p2x p1x) (- p2y p1y)]
+     :p2-to-p3 [(- p3x p2x) (- p3y p2y)]}))
+
+
+
+;; (let [{:keys [ids connections]} (parse-input large-input)
+;;                       {:keys [center rings]} (find-rings ids connections)
+;;                       grid (place-rings center rings connections [(count rings) (count rings)])]
+;;                   (map #(list % (position-of grid %)) [1 2 3]))
+;; We need to reverse and shift the broken ring.
