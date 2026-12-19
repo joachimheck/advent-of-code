@@ -134,41 +134,56 @@
 (defn place-ring [grid center connections ring]
   ;; (println "place-ring" ring)
   (let [ring-size (/ (count ring) 4)
+        ;; _ (println "ring-size" ring-size)
         base-directions (apply concat (map #(repeat ring-size %) [[1 0] [0 1] [-1 0] [0 -1]]))
         directions (concat (rest base-directions) (list (first base-directions)))
-        ;; _ (println "looking for position of" center grid)
         [cx cy] (position-of grid center)
-        start-p [(inc (- cx (/ ring-size 2))) (- cy (/ ring-size 2))]
-        next-p [(inc (first start-p)) (second start-p)]
-        match-p1 [(first start-p) (inc (second start-p))]
-        match-p2 [(first next-p) (inc (second next-p))]
-        ring (concat (rest ring) (list (first ring)))
-        ;; _ (println "ring" ring
-        ;;            "connecteds 1" (get-connecteds (get grid match-p1) connections)
-        ;;            "connecteds 2" (get-connecteds (get grid match-p2) connections))
+        corner [(- cx (/ ring-size 2)) (- cy (/ ring-size 2))]
+        [start-id prepped-ring] (if (= ring-size 2)
+                                  [(second ring) (concat (rest ring) (list (first ring)))]
+                                  (let [old-corner-id (get grid [(inc (first corner)) (inc (second corner))])
+                                        old-next-id (get grid [(inc (inc (first corner))) (inc (second corner))])
+                                        p1-candidates (map first (filter #(some #{old-corner-id} (second %))
+                                                                         (map #(vector % (get-connecteds % connections)) ring)))
+                                        p2-match (first (map first (filter #(some #{old-next-id} (second %))
+                                                                           (map #(vector % (get-connecteds % connections)) ring))))
+                                        partitioned (partition 2 1 ring)
+                                        partitioned-r (partition 2 1 (reverse ring))
+                                        ]
+                                    (cond (some #{[(first p1-candidates) p2-match]} partitioned)
+                                          [(first p1-candidates) (apply concat (repeat 2 ring))]
+                                          (some #{[(second p1-candidates) p2-match]} partitioned)
+                                          [(second p1-candidates) (apply concat (repeat 2 ring))]
+                                          (some #{[(first p1-candidates) p2-match]} partitioned-r)
+                                          [(first p1-candidates) (apply concat (repeat 2 (reverse ring)))]
+                                          (some #{[(second p1-candidates) p2-match]} partitioned-r)
+                                          [(second p1-candidates) (apply concat (repeat 2 (reverse ring)))]
+                                          :else
+                                          (do
+                                            (println "ring mismatch" ring)
+                                            (println "old-corner-id" old-corner-id "old-next-id" old-next-id)
+                                            (println "p1-candidates" p1-candidates)
+                                            (println "p2-match" p2-match)
+                                            [:error-mismatched-rings :error-mismatched-rings]))))
+        ;; _ (println "[start-id prepped-ring]" [start-id prepped-ring])
         ]
-    (if (and (not= (count ring) 8)
-             (not (and (some #{(first ring)} (get-connecteds (get grid match-p1) connections))
-                       (some #{(second ring)} (get-connecteds (get grid match-p2) connections)))))
-      (do
-        (println "mismatched rings ring" ring
-                 "connecteds 1" (get-connecteds (get grid match-p1) connections)
-                 "connecteds 2" (get-connecteds (get grid match-p2) connections))
-        :error-mismatched-rings)
-      (loop [p start-p
-             directions directions
-             ring ring
-             grid grid
-             n 0]
-        (if (>= n 200)
-          [:iteration-limit ring]
-          (if (empty? ring)
-            grid
-            (recur [(+ (first p) (first (first directions))) (+ (second p) (second (first directions)))]
-                   (rest directions)
-                   (rest ring)
-                   (assoc grid p (first ring))
-                   (inc n))))))))
+    (loop [p [(inc (first corner)) (second corner)]
+           directions directions
+           ring (drop-while #(not= % start-id) prepped-ring)
+           grid grid
+           n 0]
+      (cond (>= n 200)
+            [:iteration-limit ring]
+            (= :error-mismatched-rings start-id)
+            :error-mismatched-rings
+            :else
+            (if (empty? directions)
+              grid
+              (recur [(+ (first p) (first (first directions))) (+ (second p) (second (first directions)))]
+                     (rest directions)
+                     (rest ring)
+                     (assoc grid p (first ring))
+                     (inc n)))))))
 
 (defn place-rings [center rings connections [cx cy :as center-pos]]
   ;; [p1x p1y] [p2x p2y] [p3x p3y]]
@@ -216,6 +231,13 @@
     {:p1-to-p2 [(- p2x p1x) (- p2y p1y)]
      :p2-to-p3 [(- p3x p2x) (- p3y p2y)]}))
 
+(defn vectors2 [points]
+  ;; points [[47 30] [29 59] [56 35]]
+  (let [parts (partition 2 1 points)]
+    (for [[[x1 y1] [x2 y2]] parts]
+      [(- x2 x1) (- y2 y1)])))
+
+  
 
 
 ;; (let [{:keys [ids connections]} (parse-input large-input)
@@ -223,3 +245,37 @@
 ;;                       grid (place-rings center rings connections [(count rings) (count rings)])]
 ;;                   (map #(list % (position-of grid %)) [1 2 3]))
 ;; We need to reverse and shift the broken ring.
+
+
+(defn find-coordinates [input]
+  (let [{:keys [ids connections]} (parse-input input)
+        {:keys [center rings]} (find-rings ids connections)
+        grid (place-rings center rings connections [(count rings) (count rings)])
+        expected-vectors (vectors2 [[47 30] [29 59] [56 35]])
+        actual-vectors (vectors grid)
+        [vex vey :as ve] (first expected-vectors)
+        [vax vay :as va] (:p1-to-p2 actual-vectors)
+        _ (println "modified vector" [vey (- vex)] (= [vax vay] [vey (- vex)]))
+        new-grid (cond (= ve va)
+                       grid
+                       (= [vax vay] [(- vex) vey])
+                       (flip-horizontal grid)
+                       (= [vax vay] [vex (- vey)])
+                       (flip-vertical grid)
+                       (= [vax vay] [(- vex) (- vey)])
+                       (flip-vertical (flip-horizontal grid))
+                       (= [vax vay] [vey (- vex)])
+                       (flip-horizontal (flip-diagonal grid))
+                       :else
+                       {2026 :error-invalid-grid})
+        [p1x p1y :as p1] (first (first (filter #(= 1 (second %)) new-grid)))
+        [p2x p2y :as p2] (first (first (filter #(= 2 (second %)) new-grid)))
+        [p3x p3y :as p3] (first (first (filter #(= 3 (second %)) new-grid)))
+        final-grid (translate new-grid (- 47 p1x) (- 30 p1y))
+        ]
+    (position-of final-grid 2026)))
+
+;; (time (find-coordinates large-input))
+;; modified vector [29 18] true
+;; "Elapsed time: 16956.3018 msecs"
+;; [30 40]
