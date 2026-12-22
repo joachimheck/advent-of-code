@@ -53,14 +53,13 @@
                           (let [node (get m k)
                                 subnode-type (get-subnode-type v)]
                             (if (subnode-type node)
-                              (throw (ex-info (format "subnode-type already present!" node v)))
-                              (assoc m k (assoc node subnode-type v))))
-                          (assoc m k {(get-subnode-type v) v})))
+                              (assoc m k (assoc node subnode-type (conj (get-in m [k subnode-type]) v)))
+                              (assoc m k (assoc node subnode-type [v]))))
+                          (assoc m k {(get-subnode-type v) [v]})))
                       m
                       coll))
             {}
             node-map)))
-
 
 ;; Part 1
 ;; What are the coordinates of SHOVEL?
@@ -100,6 +99,53 @@
 
 ;; TODO: I need to change solve-node to generate one more layer of the chain required
 ;; to solve the node, then once a chain is complete I can actually solve it.
+(defn solve-node-2 [nodes node-name solved]
+  (let [node (get nodes node-name)]
+    (cond (:position node)
+          {:node node :nodes nodes :solved (conj solved node-name)}
+          (:relative node)
+          (let [relatives (:relative node)
+                relative-origins (set (map #(:origin %) relatives))
+                solved-relatives (set/intersection relative-origins solved)
+                ;; _ (println "relatives" relatives "relative-origins" relative-origins "solved-relatives" solved-relatives)
+                ]
+            (if (not (empty? solved-relatives))
+              (let [relative (first relatives)
+                    origin (get nodes (:origin relative))
+                    position (first (:position origin))
+                    new-node (assoc node :position [{:x (+ (:x position) (:dx relative)) :y (+ (:y position) (:dy relative))}])]
+                {:node new-node :nodes (assoc nodes node-name new-node) :solved (conj solved node-name)}))
+))))
+
+
+
+(defn make-chains [nodes node-name visited]
+  (let [node (get nodes node-name)]
+    (cond (nil? node-name)
+          nil
+          (some #{node-name} visited)
+          node-name
+          (:position node)
+          [node-name]
+          :else
+          (let [relatives (:relative node)
+                betweens (:between node)
+                new-visited (conj visited node-name)]
+            (apply concat
+                   (remove nil?
+                           [(if relatives
+                              (map (fn [relative] [:relative (:origin relative) (make-chains nodes (:origin relative) new-visited)])
+                                   relatives))
+                            (if betweens
+                              (map (fn [between]
+                                     [:between
+                                      (if (:left between)
+                                        [(:left between) (make-chains nodes (:left between) new-visited)])
+                                      (if (:center between)
+                                        [(:center between) (make-chains nodes (:center between) new-visited)])
+                                      (if (:right between)
+                                        [(:right between) (make-chains nodes (:right between) new-visited)])])
+                                   betweens))]))))))
 
 
 (defn find-shovel [input]
