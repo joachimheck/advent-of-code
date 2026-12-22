@@ -35,69 +35,76 @@
                                    [left {:left left :center name :right right}]
                                    [right {:left left :center name :right right}]])))
 
+(defn get-subnode-type [subnode]
+  (cond (:x subnode)
+        :position
+        (:dx subnode)
+        :relative
+        (:left subnode)
+        :between))
+
 (defn parse-input [input]
-  (let [[m1 m2]
+  (let [node-map
         (->> (read-lines input)
-             (map parse-line)
-             (reduce (fn [[m1 m2] coll]
-                       (let [[k v] (first coll)]
-                         [(into m1 (list (first coll)))
-                          (into m2 (rest coll))]))
-                     [{} {}]))]
-    (reduce (fn [m [k v]]
-              (if (not (get m k))
-                (assoc m k v)
-                m))
-            m1
-            m2)))
+             (map parse-line))]
+    (reduce (fn [m coll]
+              (reduce (fn [m [k v]]
+                        (if (get m k)
+                          (let [node (get m k)
+                                subnode-type (get-subnode-type v)]
+                            (if (subnode-type node)
+                              (throw (ex-info (format "subnode-type already present!" node v)))
+                              (assoc m k (assoc node subnode-type v))))
+                          (assoc m k {(get-subnode-type v) v})))
+                      m
+                      coll))
+            {}
+            node-map)))
 
 
 ;; Part 1
 ;; What are the coordinates of SHOVEL?
-(defn solve-node [nodes solved node-name]
-  (println "solving node" node-name)
-  (if-let [node (get solved node-name)]
-    node
-    (let [node (get nodes node-name)
-          ;; _ (println "solving node" node-name node)
-          ]
-      (cond (:x node)
-            node
-            (:dx node)
-            (let [origin (solve-node nodes solved (:origin node))
-                  ;; _ (println "node" node-name "is" (:dx node) "," (:dy node) "from" (:origin node))
-                  ]
-              {:x (+ (:x origin) (:dx node)) :y (+ (:y origin) (:dy node))})
-            (:left node)
-            (let [left (if (not= (:left node) node-name)
-                         (solve-node nodes solved (:left node)))
-                  solved (if (not= (:left node) node-name)
-                           (assoc solved (:left node) left))
-                  right (if (not= (:right node) node-name)
-                          (solve-node nodes solved (:right node)))
-                  solved (if (not= (:right node) node-name)
-                           (assoc solved (:right node) right))
-                  center (if (not= (:center node) node-name)
-                           (solve-node nodes solved (:center node)))
-                  solved (if (not= (:center node) node-name)
-                           (assoc solved (:center node) center))
-                  [x y] (cond (= node-name (:center node))
-                              [(+ (:x left) (/ (- (:x right) (:x left)) 2))
-                               (+ (:y left) (/ (- (:y right) (:y left)) 2))]
-                              (= node-name (:left node))
-                              [(- (:x center) (- (:x right) (:x center)))
-                               (- (:y center) (- (:y right) (:y center)))]
-                              (= node-name (:right node))
-                              [(+ (:x center) (- (:x center) (:x left)))
-                               (+ (:y center) (- (:y center) (:y left)))]
-                              )
-                  ;; _ (println "node" node-name "is between" (:left node) left "and" (:right node) right "at" x y)
-                  ]
-              {:x x :y y})))))
+(defn solve-node [nodes node-name required]
+  (let [node (get nodes node-name)
+        _ (println "solving node" node-name node required)]
+    (cond (:position node)
+          node
+          (some #{node-name} required)
+          nil
+          (:relative node)
+          (let [origin (solve-node nodes (:origin (:relative node)) (conj required node-name))
+                ;; _ (println "node" node-name "is" (:dx node) "," (:dy node) "from" (:origin node))
+                ]
+            (assoc node :position {:x (+ (:x origin) (:dx node)) :y (+ (:y origin) (:dy node))}))
+          (:between node)
+          (let [subnode (:between node)
+                left (if (not= (:left subnode) node-name)
+                       (solve-node nodes (:left subnode) (conj required node-name)))
+                right (if (not= (:right subnode) node-name)
+                        (solve-node nodes (:right subnode) (conj required node-name)))
+                center (if (not= (:center subnode) node-name)
+                         (solve-node nodes (:center subnode) (conj required node-name)))
+                [x y] (cond (= node-name (:center subnode))
+                            [(+ (:x left) (/ (- (:x right) (:x left)) 2))
+                             (+ (:y left) (/ (- (:y right) (:y left)) 2))]
+                            (= node-name (:left subnode))
+                            [(- (:x center) (- (:x right) (:x center)))
+                             (- (:y center) (- (:y right) (:y center)))]
+                            (= node-name (:right subnode))
+                            [(+ (:x center) (- (:x center) (:x left)))
+                             (+ (:y center) (- (:y center) (:y left)))]
+                            )
+                ;; _ (println "node" node-name "is between" (:left subnode) left "and" (:right subnode) right "at" x y)
+                ]
+            (assoc node :position {:x x :y y})))))
+
+;; TODO: I need to change solve-node to generate one more layer of the chain required
+;; to solve the node, then once a chain is complete I can actually solve it.
+
 
 (defn find-shovel [input]
   (let [nodes (parse-input input)]
-    (solve-node nodes {} "SHOVEL")))
+    (solve-node nodes "SHOVEL" #{})))
 
 ;; (time (find-shovel small-input))
 ;; "Elapsed time: 0.5595 msecs"
@@ -121,55 +128,60 @@
         defined-nodes (map first (filter #(:x (second %)) nodes))
         undefined-nodes (remove (set defined-nodes) (keys nodes))]
     (loop [undefined-nodes undefined-nodes
-           unsolveable {}
+           unsolveable #{}
            defined-nodes defined-nodes
            nodes nodes
            n 0]
-      (println "loop" "undefined-nodes" undefined-nodes "defined nodes" defined-nodes)
-      (if (>= n 50)
-        {:iteration-limit defined-nodes}
-        (if (empty? undefined-nodes)
-          {:defined defined-nodes :unsolveable unsolveable}
-          (let [node-name (first undefined-nodes)
-                node (get nodes node-name)
-                _ (println "reducing node" node-name node)]
-            (cond (:origin node)
-                  (if-let [origin (if (some #{(:origin node)} defined-nodes)
-                                    (get nodes (:origin node)))]
+      ;; (println "loop" "undefined-nodes" undefined-nodes "defined nodes" defined-nodes)
+      (cond (>= n 1000)
+            {:end-condition :iteration-limit :defined-nodes defined-nodes :undefined-nodes undefined-nodes :unsolveable unsolveable}
+            (or (empty? undefined-nodes))
+            {:end-condition :success :defined-nodes defined-nodes :undefined-nodes undefined-nodes :unsolveable unsolveable}
+            :else
+            (let [node-name (first undefined-nodes)
+                  node (get nodes node-name)]
+              (cond (or (and (:origin node) (not (some #{(:origin node)} (map first nodes))))
+                        (and (:left node) (not (some (set (remove nil? [(:left node) (:center node) (:right node)])) (map first nodes)))))
                     (recur (rest undefined-nodes)
-                           unsolveable
-                           (conj defined-nodes node-name)
-                           (assoc nodes node-name {:x (+ (:x origin) (:dx node)) :y (+ (:y origin) (:dy node))})
-                           (inc n))
+                           (conj unsolveable node-name)
+                           defined-nodes
+                           nodes
+                           n)
+                    (some #{(:origin node)} defined-nodes)
+                    (let [origin (get nodes (:origin node))]
+                      (recur (rest undefined-nodes)
+                             unsolveable
+                             (conj defined-nodes node-name)
+                             (assoc nodes node-name {:x (+ (:x origin) (:dx node)) :y (+ (:y origin) (:dy node))})
+                             n))
+                    (some (set (remove #{node-name} [(:left node) (:center node) (:right node)])) defined-nodes)
+                    (if (every? #(some #{%} defined-nodes) (remove #{node-name} [(:left node) (:center node) (:right node)]))
+                      (recur (rest undefined-nodes)
+                             unsolveable
+                             (concat defined-nodes (list node-name))
+                             (let [left (if (not= (:left node) node-name) (get nodes (:left node)))
+                                   right (if (not= (:right node) node-name) (get nodes (:right node)))
+                                   center (if (not= (:center node) node-name) (get nodes (:center node)))
+                                   [x y] (cond (= node-name (:center node))
+                                               [(+ (:x left) (/ (- (:x right) (:x left)) 2))
+                                                (+ (:y left) (/ (- (:y right) (:y left)) 2))]
+                                               (= node-name (:left node))
+                                               [(- (:x center) (- (:x right) (:x center)))
+                                                (- (:y center) (- (:y right) (:y center)))]
+                                               (= node-name (:right node))
+                                               [(+ (:x center) (- (:x center) (:x left)))
+                                                (+ (:y center) (- (:y center) (:y left)))]
+                                               )]
+                               (assoc nodes node-name {:x x :y y}))
+                             n)
+                      (recur (concat (rest undefined-nodes) (list node-name))
+                             unsolveable
+                             defined-nodes
+                             nodes
+                             (inc n)))
+                    :else
                     (recur (concat (rest undefined-nodes) (list node-name))
                            unsolveable
                            defined-nodes
                            nodes
-                           (inc n)))
-                  (:left node)
-                  (if (every? #(some #{%} (map first defined-nodes)) (remove #{node-name} [(:left node) (:center node) (:right node)]))
-                    (recur (rest undefined-nodes)
-                           unsolveable
-                           (concat defined-nodes (list node-name))
-                           (let [left (if (not= (:left node) node-name) (get defined-nodes (:left node)))
-                                 right (if (not= (:right node) node-name) (get defined-nodes (:right node)))
-                                 center (if (not= (:center node) node-name) (get defined-nodes (:center node)))
-                                 [x y] (cond (= node-name (:center node))
-                                             [(+ (:x left) (/ (- (:x right) (:x left)) 2))
-                                              (+ (:y left) (/ (- (:y right) (:y left)) 2))]
-                                             (= node-name (:left node))
-                                             [(- (:x center) (- (:x right) (:x center)))
-                                              (- (:y center) (- (:y right) (:y center)))]
-                                             (= node-name (:right node))
-                                             [(+ (:x center) (- (:x center) (:x left)))
-                                              (+ (:y center) (- (:y center) (:y left)))]
-                                             )]
-                             (assoc nodes node-name {:x x :y y}))
-                           (inc n))
-                    (recur (concat (rest undefined-nodes) (list node-name))
-                           unsolveable
-                           defined-nodes
-                           nodes
-                           (inc n)))
-                  :else
-                  {:unknown-node node :defined-nodes defined-nodes})))))))
+                           (inc n))))))))
