@@ -39,9 +39,9 @@
   (cond (:x subnode)
         :position
         (:dx subnode)
-        :relative
+        :relatives
         (:left subnode)
-        :between))
+        :betweens))
 
 (defn parse-input [input]
   (let [node-map
@@ -55,7 +55,7 @@
                             (if (subnode-type node)
                               (assoc m k (assoc node subnode-type (conj (get-in m [k subnode-type]) v)))
                               (assoc m k (assoc node subnode-type [v]))))
-                          (assoc m k {(get-subnode-type v) [v]})))
+                          (assoc m k {:name k (get-subnode-type v) [v]})))
                       m
                       coll))
             {}
@@ -63,59 +63,116 @@
 
 ;; Part 1
 ;; What are the coordinates of SHOVEL?
-(defn solve-node [nodes node-name required]
-  (let [node (get nodes node-name)
-        _ (println "solving node" node-name node required)]
-    (cond (:position node)
-          node
-          (some #{node-name} required)
-          nil
-          (:relative node)
-          (let [origin (solve-node nodes (:origin (:relative node)) (conj required node-name))
-                ;; _ (println "node" node-name "is" (:dx node) "," (:dy node) "from" (:origin node))
-                ]
-            (assoc node :position {:x (+ (:x origin) (:dx node)) :y (+ (:y origin) (:dy node))}))
-          (:between node)
-          (let [subnode (:between node)
-                left (if (not= (:left subnode) node-name)
-                       (solve-node nodes (:left subnode) (conj required node-name)))
-                right (if (not= (:right subnode) node-name)
-                        (solve-node nodes (:right subnode) (conj required node-name)))
-                center (if (not= (:center subnode) node-name)
-                         (solve-node nodes (:center subnode) (conj required node-name)))
-                [x y] (cond (= node-name (:center subnode))
-                            [(+ (:x left) (/ (- (:x right) (:x left)) 2))
-                             (+ (:y left) (/ (- (:y right) (:y left)) 2))]
-                            (= node-name (:left subnode))
-                            [(- (:x center) (- (:x right) (:x center)))
-                             (- (:y center) (- (:y right) (:y center)))]
-                            (= node-name (:right subnode))
-                            [(+ (:x center) (- (:x center) (:x left)))
-                             (+ (:y center) (- (:y center) (:y left)))]
-                            )
-                ;; _ (println "node" node-name "is between" (:left subnode) left "and" (:right subnode) right "at" x y)
-                ]
-            (assoc node :position {:x x :y y})))))
+;; (defn solve-node [nodes node-name required]
+;;   (let [node (get nodes node-name)
+;;         _ (println "solving node" node-name node required)]
+;;     (cond (:position node)
+;;           node
+;;           (some #{node-name} required)
+;;           nil
+;;           (:relatives node)
+;;           (let [origin (solve-node nodes (:origin (:relatives node)) (conj required node-name))
+;;                 ;; _ (println "node" node-name "is" (:dx node) "," (:dy node) "from" (:origin node))
+;;                 ]
+;;             (assoc node :position {:x (+ (:x origin) (:dx node)) :y (+ (:y origin) (:dy node))}))
+;;           (:betweens node)
+;;           (let [subnode (:betweens node)
+;;                 left (if (not= (:left subnode) node-name)
+;;                        (solve-node nodes (:left subnode) (conj required node-name)))
+;;                 right (if (not= (:right subnode) node-name)
+;;                         (solve-node nodes (:right subnode) (conj required node-name)))
+;;                 center (if (not= (:center subnode) node-name)
+;;                          (solve-node nodes (:center subnode) (conj required node-name)))
+;;                 [x y] (cond (= node-name (:center subnode))
+;;                             [(+ (:x left) (/ (- (:x right) (:x left)) 2))
+;;                              (+ (:y left) (/ (- (:y right) (:y left)) 2))]
+;;                             (= node-name (:left subnode))
+;;                             [(- (:x center) (- (:x right) (:x center)))
+;;                              (- (:y center) (- (:y right) (:y center)))]
+;;                             (= node-name (:right subnode))
+;;                             [(+ (:x center) (- (:x center) (:x left)))
+;;                              (+ (:y center) (- (:y center) (:y left)))]
+;;                             )
+;;                 ;; _ (println "node" node-name "is between" (:left subnode) left "and" (:right subnode) right "at" x y)
+;;                 ]
+;;             (assoc node :position {:x x :y y})))))
 
 ;; TODO: I need to change solve-node to generate one more layer of the chain required
 ;; to solve the node, then once a chain is complete I can actually solve it.
-(defn solve-node-2 [nodes node-name solved]
+(defn get-referenced-nodes [node]
+  (apply concat
+         (map :origin (:relatives node))
+         (map #(vector (:left %) (:center %) (:right %)) (:betweens node))))
+
+(defn get-position [node]
+  (first (:position node)))
+
+(defn find-between-position [left center right node-name]
+  (println "left" left "center" center "right" right "node-name" node-name)
+  (let [left-pos (get-position left)
+        center-pos (get-position center)
+        right-pos (get-position right)
+        [x y] (cond (= node-name (:name center))
+                    [(+ (:x left-pos) (/ (- (:x right-pos) (:x left-pos)) 2))
+                     (+ (:y left-pos) (/ (- (:y right-pos) (:y left-pos)) 2))]
+                    (= node-name (:name left))
+                    [(- (:x center-pos) (- (:x right-pos) (:x center-pos)))
+                     (- (:y center-pos) (- (:y right-pos) (:y center-pos)))]
+                    (= node-name (:name right-pos))
+                    [(+ (:x center-pos) (- (:x center-pos) (:x left-pos)))
+                     (+ (:y center-pos) (- (:y center-pos) (:y left-pos)))]
+                    )]
+    {:x x :y y}))
+
+(defn solve-node [nodes node-name]
   (let [node (get nodes node-name)]
-    (cond (:position node)
-          {:node node :nodes nodes :solved (conj solved node-name)}
-          (:relative node)
-          (let [relatives (:relative node)
-                relative-origins (set (map #(:origin %) relatives))
-                solved-relatives (set/intersection relative-origins solved)
-                ;; _ (println "relatives" relatives "relative-origins" relative-origins "solved-relatives" solved-relatives)
-                ]
-            (if (not (empty? solved-relatives))
-              (let [relative (first relatives)
-                    origin (get nodes (:origin relative))
-                    position (first (:position origin))
-                    new-node (assoc node :position [{:x (+ (:x position) (:dx relative)) :y (+ (:y position) (:dy relative))}])]
-                {:node new-node :nodes (assoc nodes node-name new-node) :solved (conj solved node-name)}))
-))))
+    (if (:position node)
+      node
+      (let [relative-positions (map #(vector % (get-position (get nodes (:origin %)))) (:relatives node))
+            solved-relative (first (first (remove #(nil? (second %)) relative-positions)))]
+      (if solved-relative
+        (assoc node :position [{:x (+ (:x (get-position (get nodes (:origin solved-relative)))) (:dx solved-relative))
+                                :y (+ (:y (get-position (get nodes (:origin solved-relative)))) (:dy solved-relative))}])
+        (let [other-betweens (map (fn [b] (remove #{node-name} [(:left b) (:center b) (:right b)])) (:betweens node))
+              positions (map #(find-between-position (get nodes (:left %)) (get nodes (:center %)) (get nodes (:right %)) node-name) (:betweens node))]
+          (assoc node :position [(first (remove nil? positions))])))))))
+
+
+
+(defn solve-nodes-2 [nodes node-name solved]
+  (let [node (get nodes node-name)]
+    (loop [to-solve (get-referenced-nodes node-name)
+           nodes nodes
+           solved #{}
+           n 0]
+      (cond (> n 10)
+            {:end-condition :iteration-limit}
+            (empty? to-solve)
+            {:end-condition :success :node (get nodes node-name)}
+            (let [node-name (first to-solve)
+                  node (get nodes node-name)
+                  
+
+]
+              (cond (:position node)
+                    (recur (rest to-solve)
+                           nodes
+                           (conj solved node-name)
+                           n)
+                    (:relatives node)
+                    (let [relatives (:relatives node)
+                          relative-origins (set (map #(:origin %) relatives))
+                          solved-relatives (set/intersection relative-origins solved)
+                          ;; _ (println "relatives" relatives "relative-origins" relative-origins "solved-relatives" solved-relatives)
+                          ]
+                      (if (empty? solved-relatives)
+                        (recur (rest to-so
+                        (let [relative (first solved-relatives)
+                              origin (get nodes (:origin relative))
+                              position (first (:position origin))
+                              new-node (assoc node :position [{:x (+ (:x position) (:dx relative)) :y (+ (:y position) (:dy relative))}])]
+                          {:node new-node :nodes (assoc nodes node-name new-node) :solved (conj solved node-name)}))
+                      ))))
 
 
 
@@ -128,17 +185,17 @@
           (:position node)
           [node-name]
           :else
-          (let [relatives (:relative node)
-                betweens (:between node)
+          (let [relatives (:relatives node)
+                betweens (:betweens node)
                 new-visited (conj visited node-name)]
             (apply concat
                    (remove nil?
                            [(if relatives
-                              (map (fn [relative] [:relative (:origin relative) (make-chains nodes (:origin relative) new-visited)])
+                              (map (fn [relative] [:relatives (:origin relative) (make-chains nodes (:origin relative) new-visited)])
                                    relatives))
                             (if betweens
                               (map (fn [between]
-                                     [:between
+                                     [:betweens
                                       (if (:left between)
                                         [(:left between) (make-chains nodes (:left between) new-visited)])
                                       (if (:center between)
