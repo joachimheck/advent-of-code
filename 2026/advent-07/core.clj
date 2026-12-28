@@ -332,19 +332,19 @@
 
 (defn try-to-solve [nodes node-name solved]
   (let [node (get nodes node-name)
-        reference-sets (compute-reference-sets node)
-        solved-set (first (filter (fn [rs]
-                                    ;; (println "intersecting rs" (first rs) "solved" solved)
-                                    (= (set/intersection (first rs) solved) (first rs)))
-                                  reference-sets))
-        solution (if solved-set
-                   (if-let [relative-position (first (filter :x (map #(find-relative-position % nodes) (:relatives node))))]
-                     (assoc node :position [relative-position])
-                     (if-let [between-position (first (filter :x (map #(find-between-position nodes % node-name) (:betweens node))))]
-                       (assoc node :position [between-position]))))]
-    ;; (println "try-to-solve solution" solution)
-    solution
-    ))
+        solution (if (is-solved? node)
+                   node
+                   (let [reference-sets (compute-reference-sets node)
+                         solved-set (first (filter (fn [[refs node]]
+                                                     (= (set/intersection refs solved) refs))
+                                                   reference-sets))]
+                     (if solved-set
+                       (if-let [relative-position (first (filter :x (map #(find-relative-position % nodes) (:relatives node))))]
+                         (assoc node :position [relative-position])
+                         (if-let [between-position (first (filter :x (map #(find-between-position nodes % node-name) (:betweens node))))]
+                           (assoc node :position [between-position]))))))]
+    ;; (println "try-to-solve " node-name "solution" solution)
+    solution))
 
 (defn solve-nodes-3 [nodes node-name iteration-limit]
   (let [result
@@ -354,37 +354,52 @@
                solved #{}
                unsolved #{}
                n 0]
-          (let [current-node (pick-current-node to-solve reference-map solved)
+          (let [to-solve (if (empty? to-solve)
+                           (remove solved (distinct (map #(get reference-map %) (get-all-solved reference-map solved))))
+                           to-solve)
+                current-node (pick-current-node to-solve reference-map solved)
                 ;; reference-map (apply dissoc reference-map (get-all-solved reference-map solved))
-                ;; _ (println "loop current-node" current-node "solved?" (is-solved? (get nodes current-node))
-                ;;            "reference-map" reference-map "solved" solved "unsolved" unsolved)
                 ;; _ (println "all-solved" (get-all-solved reference-map solved))
-                node (get nodes current-node)]
-            (cond (>= n iteration-limit)
-                  {:end-condition :iteration-limit :solved (count solved) :to-solve [(count (distinct to-solve)) (count to-solve)]}
+                node (get nodes current-node)
+                solved-node (try-to-solve nodes current-node solved)
+                nodes (if solved-node
+                        (assoc nodes current-node solved-node)
+                        nodes)
+
+                orm reference-map
+                reference-map (reduce (fn [acc [k v]]
+                                        (if (some #{v} solved)
+                                          (dissoc acc k)
+                                          acc))
+                                      reference-map
+                                      reference-map)
+
+                _ (println "loop current-node" current-node "solved?" (boolean solved-node)
+                           "solved" solved "unsolved" unsolved "reference-map" reference-map
+                           (is-solved? (get nodes node-name)) "to-solve" to-solve "orm count" (count orm) "map count" (count reference-map))
+                ]
+            (cond (is-solved? (get nodes node-name))
+                  {:end-condition :success :iterations n :node (get nodes node-name)}
+                  (>= n iteration-limit)
+                  {:end-condition :iteration-limit :solved (count solved)
+                   :to-solve [(count (distinct to-solve)) (count to-solve)] :unsolved (count unsolved)
+                   :ref-map-count (count reference-map)}
+                  (nil? current-node)
+                  {:end-condition :no-current-node :iterations n :ref-map-size (count reference-map)}
                   (empty? to-solve)
-                  {:end-condition :empty-solve-list :iteration n :ref-map-size (count reference-map)}
-                  (is-solved? (get nodes node-name))
-                  {:end-condition :success :node (get nodes node-name)}
-                  (is-solved? (get nodes current-node))
-                  (recur (rest to-solve)
+                  {:end-condition :empty-to-solve :iterations n}
+                  solved-node
+                  (recur (remove #{current-node} to-solve)
                          reference-map
-                         nodes
+                         (assoc nodes current-node solved-node)
                          (conj solved current-node)
                          (disj unsolved current-node)
                          (inc n))
                   :else
-                  (if-let [solved-node (try-to-solve nodes current-node solved)]
-                    (recur (remove #{current-node} to-solve)
-                           reference-map
-                           (assoc nodes current-node solved-node)
-                           (conj solved current-node)
-                           (disj unsolved current-node)
-                           (inc n))
-                    (recur (concat (remove (set/union solved unsolved) (get-referenced-nodes node)) (rest to-solve))
-                           (into reference-map (map #(vector % current-node) (keys (compute-reference-sets node))))
-                           nodes
-                           solved
-                           (conj unsolved current-node)
-                           (inc n))))))]
+                  (recur (concat (remove (set/union solved unsolved) (get-referenced-nodes node)) (rest to-solve))
+                         (into reference-map (map #(vector % current-node) (keys (compute-reference-sets node))))
+                         nodes
+                         solved
+                         (conj unsolved current-node)
+                         (inc n)))))]
     result))
