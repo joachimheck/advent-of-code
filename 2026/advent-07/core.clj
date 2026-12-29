@@ -358,6 +358,8 @@
                            (remove solved (distinct (map #(get reference-map %) (get-all-solved reference-map solved))))
                            to-solve)
                 current-node (pick-current-node to-solve reference-map solved)
+                _ (if (nil? current-node)
+                    (println "no current node to-solve" to-solve "solved" solved "reference-map" reference-map))
                 ;; reference-map (apply dissoc reference-map (get-all-solved reference-map solved))
                 ;; _ (println "all-solved" (get-all-solved reference-map solved))
                 node (get nodes current-node)
@@ -374,9 +376,9 @@
                                       reference-map
                                       reference-map)
 
-                _ (println "loop current-node" current-node "solved?" (boolean solved-node)
-                           "solved" solved "unsolved" unsolved "reference-map" reference-map
-                           (is-solved? (get nodes node-name)) "to-solve" to-solve "orm count" (count orm) "map count" (count reference-map))
+                ;; _ (println "loop current-node" current-node "solved?" (boolean solved-node)
+                ;;            "solved" solved "unsolved" unsolved "reference-map" reference-map
+                ;;            (is-solved? (get nodes node-name)) "to-solve" to-solve "orm count" (count orm) "map count" (count reference-map))
                 ]
             (cond (is-solved? (get nodes node-name))
                   {:end-condition :success :iterations n :node (get nodes node-name)}
@@ -387,7 +389,14 @@
                   (nil? current-node)
                   {:end-condition :no-current-node :iterations n :ref-map-size (count reference-map)}
                   (empty? to-solve)
-                  {:end-condition :empty-to-solve :iterations n}
+                  (recur unsolved
+                         reference-map
+                         nodes
+                         solved
+                         unsolved
+                         (inc n))
+                  ;; {:end-condition :empty-to-solve :iterations n
+                  ;;  :unsolved-but-solved (remove nil? (map #(try-to-solve nodes % solved) unsolved))}
                   solved-node
                   (recur (remove #{current-node} to-solve)
                          reference-map
@@ -403,3 +412,79 @@
                          (conj unsolved current-node)
                          (inc n)))))]
     result))
+
+
+(defn build-tree [nodes visited node-name]
+  (let [node (get nodes node-name)
+        new-visited (conj visited node-name)]
+    (if (get-position node)
+      (list node-name)
+      (let [relatives (:relatives node)
+            betweens (:betweens node)]
+        (concat
+         (list node-name)
+         ;; (list new-visited)
+         (map #(build-tree nodes new-visited %) (remove new-visited (map :origin relatives)))
+         (map (fn [{:keys [left center right]}]
+                (map #(build-tree nodes new-visited %) (remove new-visited [left center right])))
+              betweens))))))
+               
+(defn build-tree-2 [nodes node-name iteration-limit]
+  (loop [open-nodes [node-name]
+         visited #{}
+         n 0]
+    ;; (println "loop open-nodes" open-nodes)
+    (cond (empty? open-nodes)
+          {:result :success :visited visited}
+          (> n iteration-limit)
+          {:result :iteration-limit :open-nodes open-nodes :visited visited}
+          :else
+          (let [current (first open-nodes)
+                node (get nodes current)
+                new-visited (conj visited current)]
+            (if (get-position node)
+              (recur (rest open-nodes)
+                     (conj visited current)
+                     (inc n))
+              (recur (distinct (remove new-visited
+                                       (concat (rest open-nodes)
+                                               (map :origin (:relatives node))
+                                               (apply concat (map (fn [{:keys [left center right]}]
+                                                                    [left center right])
+                                                                  (:betweens node))))))
+                     new-visited
+                     (inc n)))))))
+
+(defn solve-with-tree [nodes node-name iteration-limit]
+  (let [{result :result node-names :visited} (build-tree-2 nodes node-name iteration-limit)
+        _ (println "Result" result "built tree of size" (count node-names))]
+    (if (= result :success)
+      (loop [to-solve node-names
+             solved #{}
+             nodes nodes
+             n 0]
+        ;; (println "loop to-solve" to-solve "solved" solved)
+        (if (= 0 (mod n 100))
+          (println "To-solve" (count to-solve) (count solved)))
+        (cond (> n iteration-limit)
+              {:result :iteration-limit-reached :iteration n :solved solved :to-solve to-solve :nodes nodes}
+              (empty? to-solve)
+              {:result :success :solution (get nodes node-name) :iteration n :solved solved :to-solve to-solve :nodes nodes}
+              :else
+              (let [new-solved (remove nil? (map #(try-to-solve nodes % solved) to-solve))
+                    new-solved-names (set (map :name new-solved))
+                    ;; _ (println "new solutions" new-solved-names)
+                    ]
+                (if (empty? new-solved)
+                  {:result :no-solutions :iteration n :solved solved :to-solve to-solve :nodes nodes}
+                  (recur
+                   (remove new-solved-names to-solve)
+                   (set/union solved new-solved-names)
+                   (reduce (fn [acc n] (assoc acc (:name n) n))
+                           nodes
+                           new-solved)
+                   (inc n)))))))))
+
+(defn solve-input-with-tree [input node-name iteration-limit]
+  (let [nodes (parse-input input)]
+    (solve-with-tree nodes node-name iteration-limit)))
