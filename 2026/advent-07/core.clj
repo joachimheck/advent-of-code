@@ -6,9 +6,13 @@
 (require '[clojure.math :as math])
 (require '[clojure.set :as set])
 (require '[clojure.test :refer :all])
+(require '[clojure.core.matrix :as m])
+(require '[clojure.core.matrix.linear :as lin])
 
 (def small-input "small-input.txt")
 (def large-input "large-input.txt")
+
+(m/set-current-implementation :vectorz)
 
 (defn- read-lines [f]
   (with-open [rdr (clojure.java.io/reader f)]
@@ -381,7 +385,7 @@
                 ;;            (is-solved? (get nodes node-name)) "to-solve" to-solve "orm count" (count orm) "map count" (count reference-map))
                 ]
             (cond (is-solved? (get nodes node-name))
-                  {:end-condition :success :iterations n :node (get nodes node-name)}
+                  {:end-condition :success :iterations n :node (get nodes node-name) :nodes nodes}
                   (>= n iteration-limit)
                   {:end-condition :iteration-limit :solved (count solved)
                    :to-solve [(count (distinct to-solve)) (count to-solve)] :unsolved (count unsolved)
@@ -444,7 +448,7 @@
                 new-visited (conj visited current)]
             (if (get-position node)
               (recur (rest open-nodes)
-                     (conj visited current)
+                     new-visited
                      (inc n))
               (recur (distinct (remove new-visited
                                        (concat (rest open-nodes)
@@ -488,3 +492,63 @@
 (defn solve-input-with-tree [input node-name iteration-limit]
   (let [nodes (parse-input input)]
     (solve-with-tree nodes node-name iteration-limit)))
+
+(defn trace-node [nodes node-name visited depth]
+  (if (> depth 100)
+    {:depth-limit depth :valid false}
+    (let [node (get nodes node-name)]
+      (if (some #{node-name} visited)
+        {:node-name node-name :valid false :type :visited}
+        (if (get-position node)
+          {:node-name node-name :valid true :type :leaf-node}
+          (let [origins (map :origin (:relatives node))
+                relative-nodes (map #(trace-node nodes % (conj visited node-name) (inc depth)) origins)
+                relative-valid? (some :valid relative-nodes)
+                between-pairs (map (fn [{:keys [left center right]}]
+                                     (remove #{node-name} [left center right]))
+                                   (:betweens node))
+                between-node-pairs (map #(list (trace-node nodes (first %) (conj visited node-name (second %)) (inc depth))
+                                               (trace-node nodes (second %) (conj visited node-name (first %)) (inc depth)))
+                                        between-pairs)
+                between-valid? (some (fn [[a b]] (and (:valid a) (:valid b))) between-node-pairs)]
+            {:node-name node-name
+             :valid (or relative-valid? between-valid?)
+             :relative-nodes relative-nodes
+             :between-node-pairs between-node-pairs}))))))
+
+
+;; Looked up a hint and was informed that I should be solving linear equations.
+
+(defn generate-equations [nodes node-numbers]
+  (let [base-array (vec (repeat (count nodes) 0))
+        arrays (remove empty? (apply concat
+                                     (for [[node-name node] nodes]
+                                       (list (if-let [position (:position node)]
+                                               [(assoc base-array (get node-numbers node-name) 1)
+                                                (:x (first position))]
+                                               '())
+                                             (if-let [relatives (:relatives node)]
+                                               (apply concat
+                                                      (for [{:keys [origin dx] :as r} relatives]
+                                                        [(assoc (assoc base-array (get node-numbers origin) -1)
+                                                                (get node-numbers node-name) 1)
+                                                         dx]))
+                                               '())
+                                             (if-let [betweens (:betweens node)]
+                                               (apply concat
+                                                      (for [{:keys [left center right] :as between} betweens]
+                                                        [(assoc (assoc (assoc base-array (get node-numbers left) 2)
+                                                                       (get node-numbers center) -1)
+                                                                (get node-numbers right) -1)
+                                                         0]))
+                                               '())))))]
+    arrays))
+
+;; (let [nodes (parse-input small-input)
+;;                       node-numbers (into {} (map vector (keys nodes) (iterate inc 0)))
+;;                       eqs-and-sols (generate-equations nodes node-numbers)
+;;                       eqs (m/matrix (map first eqs-and-sols))
+;;                       solutions (m/matrix (map second eqs-and-sols))
+;;                       solution-matrix (lin/least-squares eqs solutions)]
+;;                   (for [n (range (count node-numbers))]
+;;                     [(first (first (filter #(= n (second %)) node-numbers))) (get (vec solution-matrix) n)]))
