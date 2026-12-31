@@ -519,36 +519,51 @@
 
 ;; Looked up a hint and was informed that I should be solving linear equations.
 
-(defn generate-equations [nodes node-numbers]
+(defn generate-equations [nodes node-numbers coordinate]
   (let [base-array (vec (repeat (count nodes) 0))
         arrays (remove empty? (apply concat
-                                     (for [[node-name node] nodes]
-                                       (list (if-let [position (:position node)]
-                                               [(assoc base-array (get node-numbers node-name) 1)
-                                                (:x (first position))]
-                                               '())
-                                             (if-let [relatives (:relatives node)]
-                                               (apply concat
-                                                      (for [{:keys [origin dx] :as r} relatives]
-                                                        [(assoc (assoc base-array (get node-numbers origin) -1)
-                                                                (get node-numbers node-name) 1)
-                                                         dx]))
-                                               '())
-                                             (if-let [betweens (:betweens node)]
-                                               (apply concat
-                                                      (for [{:keys [left center right] :as between} betweens]
-                                                        [(assoc (assoc (assoc base-array (get node-numbers left) 2)
-                                                                       (get node-numbers center) -1)
-                                                                (get node-numbers right) -1)
-                                                         0]))
-                                               '())))))]
+                                     (for [[node-name node] nodes
+                                           :let [node-number (get node-numbers node-name)
+                                                 node-eqs (list (if-let [position (:position node)]
+                                                                  [(assoc base-array node-number 1)
+                                                                   (coordinate (first position))]
+                                                                  '())
+                                                                (if-let [relatives (:relatives node)]
+                                                                  (apply concat
+                                                                         (for [{:keys [origin dx dy] :as r} relatives]
+                                                                             [(assoc (assoc base-array (get node-numbers origin) -1)
+                                                                                     node-number 1)
+                                                                              (if (= coordinate :x) dx dy)]))
+                                                                  '())
+                                                                (if-let [betweens (:betweens node)]
+                                                                  (apply concat
+                                                                         (for [{:keys [left center right] :as between} betweens]
+                                                                           [(assoc (assoc (assoc base-array (get node-numbers center) 2)
+                                                                                          (get node-numbers left) -1)
+                                                                                   (get node-numbers right) -1)
+                                                                            0]))
+                                                                  '()))
+                                                 ;; _ (println "node" node-name "eqs" node-eqs)
+                                                 ]]
+                                       node-eqs)))]
     arrays))
 
-;; (let [nodes (parse-input small-input)
-;;                       node-numbers (into {} (map vector (keys nodes) (iterate inc 0)))
-;;                       eqs-and-sols (generate-equations nodes node-numbers)
-;;                       eqs (m/matrix (map first eqs-and-sols))
-;;                       solutions (m/matrix (map second eqs-and-sols))
-;;                       solution-matrix (lin/least-squares eqs solutions)]
-;;                   (for [n (range (count node-numbers))]
-;;                     [(first (first (filter #(= n (second %)) node-numbers))) (get (vec solution-matrix) n)]))
+(defn solve-with-matrix [input target]
+  (let [nodes (parse-input input)
+        {visited-nodes :visited} (build-tree-2 nodes target 1000)
+        nodes (into {} (filter #(some #{(first %)} visited-nodes) nodes))
+        node-numbers (into {} (map vector (sort (keys nodes)) (iterate inc 0)))
+        x-eqs-and-sols (generate-equations nodes node-numbers :x)
+        x-solution-matrix (lin/least-squares (m/matrix (map first x-eqs-and-sols)) (m/matrix (map second x-eqs-and-sols)))
+        y-eqs-and-sols (generate-equations nodes node-numbers :y)
+        y-solution-matrix (lin/least-squares (m/matrix (map first y-eqs-and-sols)) (m/matrix (map second y-eqs-and-sols)))
+        ;; _ (println "some x-eqs-and-sols" (first x-eqs-and-sols))
+        ;; _ (println "x-solution-matrix" x-solution-matrix)
+        ]
+    [(Math/round (get (vec x-solution-matrix) (get node-numbers target)))
+     (Math/round (get (vec y-solution-matrix) (get node-numbers target)))]))
+
+;; (time (solve-with-matrix large-input "X"))
+;; Execution error (IllegalArgumentException) at advent-07.core/generate-equations$iter$fn$iter$fn$fn (core.clj:534).
+;; Key must be integer
+;; TODO: this means a node is missing from the reduced tree, so build-tree-2 isn't working right.
