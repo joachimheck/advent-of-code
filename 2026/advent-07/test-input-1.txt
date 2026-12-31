@@ -1,0 +1,5 @@
+B is at 3,0
+C is at 4,0
+B is between A and D
+C is between A and E
+D is between C and E

@@ -1,0 +1,6 @@
+X is between A and B
+D is between A and C
+E is between B and C
+B is +2,-1 from D
+A is -1,+2 from E
+C is at 0,0
