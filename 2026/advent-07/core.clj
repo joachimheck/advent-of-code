@@ -41,6 +41,18 @@
                                    [left {:left left :center name :right right}]
                                    [right {:left left :center name :right right}]])))
 
+(defn parse-line-double [line]
+  (condp re-matches line
+    #"([A-Z]+) is at (\d+),(\d+)"
+    :>> (fn [[_ name x y]] [[name {:x (* 2 (parse-long x)) :y (* 2 (parse-long y))}]])
+    #"([A-Z]+) is ([\+\-\d]+),([\+\-\d]+) from ([A-Z]+)"
+    :>> (fn [[_ name dx dy origin]] [[name {:dx (* 2 (parse-long dx)) :dy (* 2 (parse-long dy)) :origin origin}]
+                                     [origin {:dx (- (* 2 (parse-long dx))) :dy (- (* 2 (parse-long dy))) :origin name}]])
+    #"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)"
+    :>> (fn [[_ name left right]] [[name {:left left :center name :right right}]
+                                   [left {:left left :center name :right right}]
+                                   [right {:left left :center name :right right}]])))
+
 (defn get-subnode-type [subnode]
   (cond (:x subnode)
         :position
@@ -53,6 +65,24 @@
   (let [node-map
         (->> (read-lines input)
              (map parse-line))]
+    (reduce (fn [m coll]
+              (reduce (fn [m [k v]]
+                        (if (get m k)
+                          (let [node (get m k)
+                                subnode-type (get-subnode-type v)]
+                            (if (subnode-type node)
+                              (assoc m k (assoc node subnode-type (conj (get-in m [k subnode-type]) v)))
+                              (assoc m k (assoc node subnode-type [v]))))
+                          (assoc m k {:name k (get-subnode-type v) [v]})))
+                      m
+                      coll))
+            {}
+            node-map)))
+
+(defn parse-input-double [input]
+  (let [node-map
+        (->> (read-lines input)
+             (map parse-line-double))]
     (reduce (fn [m coll]
               (reduce (fn [m [k v]]
                         (if (get m k)
@@ -529,6 +559,55 @@
              :relative-nodes relative-nodes
              :between-node-pairs between-node-pairs}))))))
 
+(defn get-sub-nodes [node]
+  (concat
+   (:relatives node)
+   (:betweens node)))
+
+(defn trace-node-2 [nodes node-name unsolved depth]
+  (println "trace-node-2" node-name unsolved)
+  (let [node (get nodes node-name)]
+    (cond (<= depth 0)
+          {:status :invalid :result :max-depth-exceeded}
+          (some #{node-name} unsolved)
+          {:status :valid :result :unsolved}
+          (:position node)
+          {:status :valid :result (list [node-name (first (:position node))])}
+          :else
+          (let [node-name (:name node)
+                new-unsolved (conj unsolved node-name)]
+            (let [[rel-node rel-result] (first (filter #(= :valid (:status (second %)))
+                                                       (map #(list % (trace-node-2 nodes (:origin %) new-unsolved (dec depth)))
+                                                            (remove #(some #{(:origin %)} unsolved) (:relatives node)))))]
+              (if rel-result
+                {:status :valid :result (list node-name rel-node rel-result)}
+
+                (let [between-nodes (map (fn [{:keys [left center right] :as between}]
+                                           [(remove #{node-name} [left center right]) between])
+                                         (:betweens node))
+                      _ (println "solving" node-name "betweens" between-nodes)
+                      result-pairs (doall (map (fn [[[n1 n2] between]]
+                                           [(list n1 (trace-node-2 nodes n1 new-unsolved (dec depth)))
+                                            (list n2 (trace-node-2 nodes n2 new-unsolved (dec depth)))
+                                            between])
+                                         between-nodes))
+                      ;; result-pairs (map (fn [{:keys [left center right]}]
+                      ;;               (map #(list % (trace-node-2 nodes % new-unsolved (dec depth)))
+                      ;;                    (remove #{node-name} [left center right])))
+                      ;;             (:betweens node))
+                      _ (println "result-pairs" result-pairs)
+                      valids (first (filter (fn [[res1 res2 between]]
+                                                  (println "res1" res1 "res2" res2 (:status (second res1)) (:status (second res2)))
+                                                  (and (= :valid (:status (second res1)))
+                                                       (= :valid (:status (second res2)))))
+                                                result-pairs))
+                      _ (println "valids" valids)
+                      [[btw1-node btw1-result] [btw2-node btw2-result] between] valids
+                      _ (println "[btw1-node btw1-result] [btw2-node btw2-result]" [btw1-node btw1-result] [btw2-node btw2-result])
+                      ]
+                  {:status :valid :result (list node-name between [btw1-node btw1-result] [btw2-node btw2-result])})))))))
+
+
 
 ;; Looked up a hint and was informed that I should be solving linear equations.
 
@@ -541,33 +620,33 @@
                                           node-eqs (concat (if-let [position (:position node)]
                                                              (list [(assoc base-array node-number 1)
                                                                     (coordinate (first position))])
-                                                           '())
-                                                         (if-let [relatives (:relatives node)]
-                                                           (for [{:keys [origin dx dy] :as r} relatives
-                                                                 :let [origin-number (get node-numbers origin)
-                                                                       _ (if nil? origin-number
-                                                                             (throw (ex-info (str "missing node " origin) {:node origin})))
-                                                                       _ (if (not (number? origin-number))
-                                                                           (throw (ex-info (str "missing node " origin) {:node origin})))]]
-                                                             [(assoc (assoc base-array origin-number -1)
-                                                                     node-number 1)
-                                                              (if (= coordinate :x) dx dy)])
-                                                           '())
-                                                         (if-let [betweens (:betweens node)]
-                                                           (for [{:keys [left center right] :as between} betweens]
-                                                             [(assoc (assoc (assoc base-array (get node-numbers center) 2)
-                                                                            (get node-numbers left) -1)
-                                                                     (get node-numbers right) -1)
-                                                              0])
-                                                           '()))
+                                                             '())
+                                                           (if-let [relatives (:relatives node)]
+                                                             (for [{:keys [origin dx dy] :as r} relatives
+                                                                   :let [origin-number (get node-numbers origin)
+                                                                         _ (if nil? origin-number
+                                                                               (throw (ex-info (str "missing node " origin) {:node origin})))
+                                                                         _ (if (not (number? origin-number))
+                                                                             (throw (ex-info (str "missing node " origin) {:node origin})))]]
+                                                               [(assoc (assoc base-array origin-number -1)
+                                                                       node-number 1)
+                                                                (if (= coordinate :x) dx dy)])
+                                                             '())
+                                                           (if-let [betweens (:betweens node)]
+                                                             (for [{:keys [left center right] :as between} betweens]
+                                                               [(assoc (assoc (assoc base-array (get node-numbers center) 2)
+                                                                              (get node-numbers left) -1)
+                                                                       (get node-numbers right) -1)
+                                                                0])
+                                                             '()))
                                           ;; _ (println "node" node-name "eqs" node-eqs)
                                           ]]
                                 node-eqs)))]
     (distinct arrays)))
 
 (defn solve-with-matrix [input target]
-  (let [input-nodes (parse-input input)
-        visited-nodes (:visited (build-tree-2 input-nodes target 10000))
+  (let [input-nodes (parse-input-double input)
+        visited-nodes (:visited (build-tree-2 input-nodes target 1000))
         nodes (into {} (filter #(some #{(first %)} visited-nodes) input-nodes))
         node-numbers (into {} (map vector (sort (keys nodes)) (iterate inc 0)))
         ;; _ (println "node-numbers" node-numbers)
@@ -576,12 +655,13 @@
         x-solution-matrix (lin/least-squares (m/matrix (map first x-eqs-and-sols)) (m/matrix (map second x-eqs-and-sols)))
         y-eqs-and-sols (generate-equations nodes node-numbers :y)
         y-solution-matrix (lin/least-squares (m/matrix (map first y-eqs-and-sols)) (m/matrix (map second y-eqs-and-sols)))
-        _ (println "x-eqs-and-sols" x-eqs-and-sols)
+        ;; _ (println "x-eqs-and-sols" x-eqs-and-sols)
         ;; _ (println "some x-eqs-and-sols" (first x-eqs-and-sols))
-        ;; _ (println "x-solution-matrix" x-solution-matrix)
+        _ (println "x-solution-matrix" (map #(Math/round %) (vec x-solution-matrix)))
+        _ (println "y-solution-matrix" (map #(Math/round %) (vec y-solution-matrix)))
         ]
-    [(Math/round (get (vec x-solution-matrix) (get node-numbers target)))
-     (Math/round (get (vec y-solution-matrix) (get node-numbers target)))]
+    [(/ (Math/round (get (vec x-solution-matrix) (get node-numbers target))) 2)
+     (/ (Math/round (get (vec y-solution-matrix) (get node-numbers target))) 2)]
     ;; [(get (vec x-solution-matrix) (get node-numbers target))
     ;;  (get (vec y-solution-matrix) (get node-numbers target))]
     ))
@@ -591,3 +671,4 @@
 ;; Wrong answers
 ;; [9535 9051]
 ;; [13689 11777]
+;; [13689 11776]
